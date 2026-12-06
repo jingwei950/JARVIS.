@@ -203,6 +203,14 @@ def main() -> int:
     r = chu_lai.run({"action": "read", "room": "living room"})
     check("filter by room (any case)",
           "Living room" in r and "Jw's room" not in r, r)
+    for said in ("J W's room", "jws room", "JW's Room", "Jw\u2019s room"):
+        r = chu_lai.run({"action": "read", "room": said})
+        check(f"room as the service matches it: {said!r}",
+              "Jw's room" in r and "Living room" not in r, r)
+    r = chu_lai.run({"action": "read", "room": "Jw's room", "kind": "light"})
+    check("no match says 'a light'", "I don't see a light in Jw's room." == r, r)
+    r = chu_lai.run({"action": "read", "room": "Living room", "kind": "aircon", "device": "Air con"})
+    check("no match says 'an'", r.startswith("I don't see an "), r)
     r = chu_lai.run({"action": "read", "kind": "aircon"})
     check("filter by kind", "Ceiling fan" not in r and r.count("Aircon in") == 2, r)
     r = chu_lai.run({"action": "read", "room": "Jw's room", "kind": "purifier"})

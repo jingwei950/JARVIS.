@@ -22,6 +22,7 @@ Settings (⚙ PLUGIN SETTINGS → Chu Lai home), in plugin_config["chu_lai"]:
 """
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 NAMESPACE = "chu_lai"
@@ -164,6 +165,28 @@ def _same(a, b) -> bool:
     return str(a or "").strip().casefold() == str(b or "").strip().casefold()
 
 
+def _comparable(name) -> str:
+    """A name as the Home service compares it (Chu Lai's find.ts): case,
+    apostrophes and spaces between single letters ignored, so "J W's room",
+    "jws room" and "Jw's room" are one."""
+    words = re.sub(r"['\u2019\u2018`]", "", str(name or "").lower()).split()
+    kept: list[str] = []
+    after_letter = False
+    for word in words:
+        # "j w" -> "jw", and "j ws" (from "J W's") -> "jws".
+        if after_letter and (len(word) == 1 or re.fullmatch(r"[^\W\d_]s", word)):
+            kept[-1] += word
+            after_letter = len(word) == 1
+            continue
+        kept.append(word)
+        after_letter = bool(re.fullmatch(r"[^\W\d_]", word))
+    return " ".join(kept)
+
+
+def _same_name(a, b) -> bool:
+    return _comparable(a) == _comparable(b)
+
+
 def _sentence(text: str) -> str:
     text = str(text or "").strip()
     return text if text.endswith((".", "!", "?")) else text + "."
@@ -174,19 +197,20 @@ def _read(base: str, key: str, p: dict) -> str:
     room, kind, device = p.get("room"), p.get("kind"), p.get("device")
     lines = []
     for r in data.get("rooms") or []:
-        if room and not (_same(r.get("name"), room) or _same(r.get("id"), room)):
+        if room and not (_same_name(r.get("name"), room) or _same(r.get("id"), room)):
             continue
         for d in r.get("devices") or []:
             if kind and not _same(d.get("kind"), kind):
                 continue
-            if device and not _same(d.get("name"), device):
+            if device and not _same_name(d.get("name"), device):
                 continue
             lines.append(_sentence(f"{d.get('name')} in {r.get('name')}: {d.get('line', '')}"))
     if lines:
         return " ".join(lines)
     what = f"{device or kind or 'device'}"
     where = f" in {room}" if room else " at home"
-    return f"I don't see a {what}{where}."
+    article = "an" if what[:1].lower() in "aeiou" else "a"
+    return f"I don't see {article} {what}{where}."
 
 
 # ── Change ────────────────────────────────────────────────────────────────────
