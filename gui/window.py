@@ -1721,6 +1721,16 @@ class MainWindow(QMainWindow):
         self._brief_btn = _row(QPushButton())
         self._brief_btn.clicked.connect(self._toggle_brief)
 
+        self._proactive_btn = _row(QPushButton())
+        self._proactive_btn.setToolTip("When on, the assistant may ignore speech it thinks "
+                                       "wasn't meant for it. Takes effect on the next connection.")
+        self._proactive_btn.clicked.connect(self._toggle_proactive)
+        try:
+            from memory.config_manager import get_proactive_audio_enabled
+            self._update_proactive_btn(get_proactive_audio_enabled())
+        except Exception:
+            self._update_proactive_btn(True)
+
         self._wake_btn = _row(QPushButton())
         self._wake_btn.clicked.connect(self._toggle_wake_word)
         self._wake_sleep_btn = _row(QPushButton())
@@ -2891,6 +2901,25 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self._refresh_wake_btns()
+
+    def _toggle_proactive(self):
+        """Proactive audio on or off. Gemini reads it when the session connects."""
+        try:
+            from memory.config_manager import (get_proactive_audio_enabled,
+                                               save_proactive_audio_enabled)
+            new_val = not get_proactive_audio_enabled()
+            save_proactive_audio_enabled(new_val)
+            self._update_proactive_btn(new_val)
+            self._log.append_log("SYS: Proactive audio " + ("on" if new_val else "off")
+                                 + " — takes effect on the next connection.")
+        except Exception as e:
+            self._log.append_log(f"ERR: Proactive audio not changed — {e}")
+
+    def _update_proactive_btn(self, enabled: bool):
+        if not hasattr(self, "_proactive_btn"):
+            return
+        self._proactive_btn.setText("◉  PROACTIVE AUDIO: ON" if enabled else "○  PROACTIVE AUDIO: OFF")
+        self._proactive_btn.setStyleSheet(btn_css("on" if enabled else "off"))
 
     def _update_brief_btn(self, enabled: bool):
         if not hasattr(self, '_brief_btn'):

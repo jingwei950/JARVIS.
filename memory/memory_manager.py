@@ -5,6 +5,17 @@ from threading import Lock
 from pathlib import Path
 import sys
 
+# Sharing memory between computers through a synced folder. Optional: the
+# cloud body (core/cloud.py) ships this file without memory_sync.py, and there
+# it simply does nothing.
+try:
+    from memory import memory_sync as _sync
+except Exception:                       # pragma: no cover
+    class _sync:                         # noqa: N801
+        @staticmethod
+        def sync(*_a, **_k):
+            return None
+
 
 def get_base_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -55,9 +66,12 @@ def _empty_memory() -> dict:
     }
 
 def load_memory() -> dict:
-    if not MEMORY_PATH.exists():
-        return _empty_memory()
     with _lock:
+        # Takes in what the other machines learnt (memory/memory_sync.py); a
+        # no-op when this machine does not sync or nothing has moved.
+        _sync.sync(MEMORY_PATH)
+        if not MEMORY_PATH.exists():
+            return _empty_memory()
         try:
             data = json.loads(MEMORY_PATH.read_text(encoding="utf-8"))
             if isinstance(data, dict):
@@ -125,6 +139,7 @@ def save_memory(memory: dict) -> None:
             json.dumps(memory, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+        _sync.sync(MEMORY_PATH, force=True)
 
 
 def _truncate_value(val: str) -> str:
@@ -451,6 +466,7 @@ def save_session_summary(summary: str, language: str = "") -> None:
             json.dumps(memory, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+        _sync.sync(MEMORY_PATH, force=True)
     print(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
 
 
@@ -473,6 +489,8 @@ def pop_last_session() -> dict | None:
                 json.dumps(memory, indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
+            # The tombstone tells the other machines this briefing was given.
+            _sync.sync(MEMORY_PATH, force=True)
             return entry
         except Exception as e:
             print(f"[Memory] ⚠️ pop_last_session error: {e}")

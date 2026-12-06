@@ -1211,9 +1211,16 @@ class MemoryOverlay(_HudOverlay):
 
         rows = all_entries_for_ui()
 
-        cap = QLabel(f"{len(rows)} stored facts — newest first. "
-                     f"Nothing here is sent anywhere; it lives in "
-                     f"memory/long_term.json on this machine.")
+        try:
+            from memory.memory_sync import sync_dir
+            shared = sync_dir()
+        except Exception:
+            shared = ""
+        cap = QLabel(f"{len(rows)} stored facts — newest first. " + (
+            f"They live in memory/long_term.json and are shared with your other "
+            f"computers through {shared}." if shared else
+            "Nothing here is sent anywhere; it lives in "
+            "memory/long_term.json on this machine."))
         cap.setWordWrap(True)
         cap.setFont(hud_font(7))
         cap.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")

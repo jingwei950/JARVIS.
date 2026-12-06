@@ -1480,6 +1480,15 @@ class JarvisLive:
         parts = [time_ctx, identity_ctx]
         if mem_str:
             parts.append(mem_str)
+        # What plugins want the model to know every session (their own
+        # prompt_context(); e.g. the Obsidian plugin's profile and wiki index).
+        try:
+            plugin_ctx = self._plugin_registry.prompt_context()
+        except Exception as e:
+            plugin_ctx = ""
+            print(f"[JARVIS] plugin context skipped: {e}")
+        if plugin_ctx:
+            parts.append(plugin_ctx + "\n")
         parts.append(sys_prompt)
 
         cfg = dict(
@@ -1606,7 +1615,11 @@ class JarvisLive:
                 self.ui.set_state("LISTENING")
             return types.FunctionResponse(
                 id=fc.id, name=name,
-                response={"result": "ok", "silent": True}
+                # Not "silent": the Live model could take that as "say nothing
+                # more", and with proactive audio on it then stopped answering
+                # for the rest of the session. The tool's description already
+                # tells it not to announce the save.
+                response={"result": "ok"}
             )
 
         loop   = asyncio.get_event_loop()

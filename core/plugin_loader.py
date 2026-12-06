@@ -72,6 +72,13 @@ class PluginRecord:
     # The plugin does something JARVIS already does itself (e.g. Torvis's
     # dev_agent): not loaded, and not a fault either.
     builtin: bool = False
+    # Optional `prompt_context() -> str`: text the plugin wants in the model's
+    # instructions every session (for example, notes it should always know
+    # about). Called once per session start, on the session's thread.
+    context: Optional[Callable] = None
+
+
+_CONTEXT_LIMIT = 6000   # characters one plugin may add to the instructions
 
 
 class PluginRegistry:
@@ -115,6 +122,24 @@ class PluginRegistry:
         """How this plugin's result should re-enter the conversation, if it said."""
         rec = self._plugins.get(name)
         return rec.scheduling if rec else None
+
+    # -- called by main.py at LiveConnectConfig build time --
+    def prompt_context(self) -> str:
+        """Every enabled plugin's prompt_context() text, joined. Never raises:
+        a plugin that fails or returns nothing simply adds nothing."""
+        blocks = []
+        for name, rec in self._plugins.items():
+            if not rec.context or not get_plugin_enabled(name):
+                continue
+            try:
+                text = rec.context()
+            except Exception as e:
+                self._logger(f"Plugin '{name}' prompt_context() failed: {e}")
+                continue
+            text = str(text or "").strip()
+            if text:
+                blocks.append(text[:_CONTEXT_LIMIT])
+        return "\n\n".join(blocks)
 
     # -- called by main.py from _execute_tool's else branch --
     def run(self, name: str, parameters: dict, player=None, session_memory=None) -> str:
@@ -220,8 +245,13 @@ def _validate(module, filename: str) -> PluginRecord:
     if not (isinstance(settings, dict) and isinstance(settings.get("fields"), list)):
         settings = None
 
+    context_fn = getattr(module, "prompt_context", None)
+    if not callable(context_fn):
+        context_fn = None
+
     return PluginRecord(name=name, description=description.strip(), parameters=parameters,
                          run=run_fn, file=filename, valid=True, error="", settings=settings,
+                         context=context_fn,
                          behavior=_opt_upper(plugin_meta.get("behavior"), _BEHAVIORS),
                          scheduling=_opt_upper(plugin_meta.get("scheduling"), _SCHEDULING),
                          tier=_opt_tier(plugin_meta.get("tier")),
