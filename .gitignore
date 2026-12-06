@@ -29,6 +29,8 @@ memory/long_term.json.tmp
 memory/*.db
 memory/routines.json
 memory/tasks/
+# Chats and recent messages the messaging plugins (Telegram, WhatsApp) saw.
+memory/messaging/
 
 # ── Python build noise ────────────────────────────────────────────────────────
 __pycache__/
