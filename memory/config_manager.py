@@ -716,3 +716,24 @@ def get_ui_look() -> dict:
 
 def save_ui_look(look: dict) -> None:
     _save_flag("ui_look", {k: look[k] for k in UI_LOOK_DEFAULTS if k in look})
+
+
+# ── Memory sync (memory/memory_sync.py) ──────────────────────────────────────
+
+def get_memory_sync_dir() -> str:
+    """The synced folder memory is shared through. "" = use ~/Sync/JARVIS-memory
+    when that folder exists; "off" = never sync on this machine."""
+    return str(load_api_keys().get("memory_sync_dir", "") or "").strip()
+
+
+@_locked
+def save_memory_sync_dir(path: str) -> None:
+    ensure_config_dir()
+    data = _read_for_write()
+    data["memory_sync_dir"] = str(path or "").strip()
+    _write_config(data)
+
+
+def get_memory_sync_machine() -> str:
+    """This machine's name in the synced folder. "" = its host name."""
+    return str(load_api_keys().get("memory_sync_machine", "") or "").strip()
