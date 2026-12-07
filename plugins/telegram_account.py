@@ -304,14 +304,15 @@ async def _dialogs(client, fresh: bool = False):
     return _dialog_cache["list"]
 
 
-def _names(dialog) -> list[str]:
+def _match_tiers(dialog) -> list[list[str]]:
+    """The dialog's names, best first: the name shown in the chat list, then
+    @username, then first name. A tier that matches wins over the ones after
+    it, so "Sindy" picks the chat named Sindy over Sindy Fratiska, whose
+    first name is also Sindy."""
     e = getattr(dialog, "entity", None)
-    out = [dialog.name]
-    for attr in ("username", "first_name"):
-        v = getattr(e, attr, None)
-        if v:
-            out.append(v)
-    return [fold(n) for n in out if n]
+    return [[fold(dialog.name)],
+            [fold(getattr(e, "username", None))],
+            [fold(getattr(e, "first_name", None))]]
 
 
 async def _find(client, to: str):
@@ -331,18 +332,25 @@ async def _find(client, to: str):
             raise _Say(f"I couldn't find {to} on Telegram. A phone number only works "
                        "for someone in your contacts.")
     dialogs = await _dialogs(client)
-    exact = [d for d in dialogs if w in _names(d)]
-    if not exact:
-        exact = [d for d in dialogs
-                 if any(w in n.split() or n.startswith(w) for n in _names(d))]
-    if len(exact) == 1:
-        return exact[0].entity, exact[0].name
-    if len(exact) > 1:
-        # One name in several chats: a person and a group they own, say.
-        names = list(dict.fromkeys(d.name for d in exact))[:5]
+
+    def pick(found):
+        if not found:
+            return None
+        names = list(dict.fromkeys(d.name for d in found))
         if len(names) == 1:
-            return exact[0].entity, exact[0].name
-        raise _Say(f"Which one: {', '.join(names)}?")
+            return found[0].entity, found[0].name
+        raise _Say(f"Which one: {', '.join(names[:5])}? Say the full name.")
+
+    for tier in range(3):
+        hit = pick([d for d in dialogs if w in _match_tiers(d)[tier]])
+        if hit:
+            return hit
+    # "Alice" for "Alice Tan", or the start of a name.
+    hit = pick([d for d in dialogs
+                if any(w in n.split() or n.startswith(w)
+                       for t in _match_tiers(d) for n in t if n)])
+    if hit:
+        return hit
     raise _Say(f"I don't see a chat with {to} on Telegram. Try their @username, "
                "or the name as it shows in your chat list.")
 

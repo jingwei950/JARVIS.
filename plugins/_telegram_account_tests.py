@@ -38,6 +38,8 @@ ALICE = NS(id=1, first_name="Alice", last_name="Tan", username="alicet", title=N
 ALEX = NS(id=2, first_name="Alex", last_name="Lim", username=None, title=None)
 FAMILY = NS(id=3, title="Family", username=None)
 NEWS = NS(id=4, title="News channel", username="news")
+SINDY = NS(id=6, first_name="Sindy", last_name=None, username=None, title=None)
+SINDYF = NS(id=7, first_name="Sindy", last_name="Fratiska", username="sfrat", title=None)
 MUM = NS(id=5, first_name="Mum", last_name=None, username=None, title=None)
 
 
@@ -51,6 +53,8 @@ HISTORY = {
     2: [msg("ok", None, 120, out=True)],
     3: [msg("Who's bringing cake", MUM, 2), msg("", MUM, 3, photo=True)],
     4: [msg("Breaking news", NEWS, 1)],
+    6: [msg("hey", SINDY, 300)],
+    7: [msg("yo", SINDYF, 400)],
 }
 
 
@@ -65,6 +69,8 @@ DIALOGS = [
     dialog(FAMILY, "Family", 2, group=True),
     dialog(ALICE, "Alice Tan", 1),
     dialog(ALEX, "Alex Lim", 0),
+    dialog(SINDYF, "Sindy Fratiska", 0),
+    dialog(SINDY, "Sindy", 0),
 ]
 
 
@@ -132,6 +138,9 @@ check("first name works", "Alice Tan" in run(action="send", to="Alice", text="hi
 check("@username works", "Alice Tan" in run(action="send", to="@alicet", text="hi"))
 check("phone works", "Alice Tan" in run(action="send", to="+65 9123 4567", text="hi"))
 check("unknown name explained", "don't see a chat with Bob" in run(action="send", to="Bob", text="hi"))
+check("'Sindy' picks Sindy, not Sindy Fratiska", "send to Sindy on" in run(action="send", to="Sindy", text="hi"))
+check("full name picks Sindy Fratiska", "Sindy Fratiska" in run(action="send", to="sindy fratiska", text="hi"))
+check("surname alone picks Sindy Fratiska", "Sindy Fratiska" in run(action="send", to="Fratiska", text="hi"))
 check("me -> Saved Messages", "Saved Messages" in run(action="send", to="me", text="note"))
 
 print("\nSending")
