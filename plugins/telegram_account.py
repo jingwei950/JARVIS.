@@ -18,6 +18,8 @@ One-time setup
 
 The login lives in config/telegram/jarvis.session. It is gitignored: whoever
 has that file has the account. Ending it: Telegram → Settings → Devices.
+Only the sign-in script writes that file; JARVIS reads it into memory and
+re-reads it when it changes, so signing in while JARVIS runs just works.
 
 Threading: Telethon is asyncio. The client lives on its own event loop in a
 daemon thread; run() (on a JARVIS worker thread) hands it coroutines and waits
@@ -155,6 +157,14 @@ class _Runner:
         threading.Thread(target=serve, name="telegram-account", daemon=True).start()
         ready.wait(5)
 
+    async def _drop(self):
+        client, self._client, self._key = self._client, None, None
+        if client is not None:
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
+
     def call(self, fn, values: dict | None = None, timeout: float = _TIMEOUT):
         """Run `await fn(client)` on the client's loop and return its result."""
         try:
@@ -167,22 +177,33 @@ class _Runner:
             loop = self._loop
 
         async def go():
+            # JARVIS never writes the session file. It loads a copy into memory
+            # (StringSession) and re-reads the file whenever it changes. The
+            # file belongs to `_telegram_login`: if a running JARVIS wrote its
+            # own unsigned copy back, it would wipe a login made meanwhile.
             from telethon import TelegramClient
-            key = (api_id, api_hash)
+            from telethon.sessions import SQLiteSession, StringSession
+            file = session_path().with_suffix(".session")
+            if not file.exists():
+                raise _Say(SAY_SIGN_IN)
+            key = (api_id, api_hash, file.stat().st_mtime)
             if self._client is None or self._key != key:
-                if self._client is not None:
-                    try:
-                        await self._client.disconnect()
-                    except Exception:
-                        pass
-                path = session_path()
-                path.parent.mkdir(parents=True, exist_ok=True)
-                self._client = TelegramClient(str(path), api_id, api_hash)
+                await self._drop()
+                disk = SQLiteSession(str(session_path()))
+                try:
+                    saved = StringSession.save(disk)
+                finally:
+                    disk.close()
+                if not saved:
+                    raise _Say(SAY_SIGN_IN)
+                self._client = TelegramClient(StringSession(saved), api_id, api_hash)
                 self._key = key
             client = self._client
             if not client.is_connected():
                 await client.connect()
             if not await client.is_user_authorized():
+                # Forget it, so a sign-in made after this is picked up next time.
+                await self._drop()
                 raise _Say(SAY_SIGN_IN)
             return await fn(client)
 
