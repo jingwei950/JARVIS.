@@ -16,6 +16,11 @@ config/certs/
 # A LINKED WhatsApp session: committing it hands somebody your WhatsApp
 # account, not just a key.
 config/whatsapp_web/
+# A SIGNED-IN Telegram account (plugins/telegram_account.py): the .session
+# file is a live login to the whole account, like the WhatsApp folder above.
+config/telegram/
+*.session
+*.session-journal
 # Google OAuth tokens and client secrets (Gmail / Calendar plugins).
 **/token*.json
 **/client_secret*.json
@@ -29,8 +34,6 @@ memory/long_term.json.tmp
 memory/*.db
 memory/routines.json
 memory/tasks/
-# Chats and recent messages the messaging plugins (Telegram, WhatsApp) saw.
-memory/messaging/
 
 # ── Python build noise ────────────────────────────────────────────────────────
 __pycache__/
