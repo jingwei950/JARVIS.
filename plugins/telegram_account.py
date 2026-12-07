@@ -73,15 +73,17 @@ PLUGIN = {
         "would type it to that person: first person, natural, in the language "
         "they spoke, keeping every fact they gave and adding none. "
         "SENDING: first call send/reply WITHOUT confirmed; it returns a preview. "
-        "Read the preview to the user and call again with the same to and text "
-        "and confirmed=true only after they clearly say yes. If they change it, "
-        "preview again. Never set confirmed=true on the first call."
+        "The preview also puts the draft in that chat's message box in the user's "
+        "Telegram app. Read the preview to the user and call again with the same "
+        "to and text and confirmed=true only after they clearly say yes. If they "
+        "change it, preview again. If they say no or cancel, call action='cancel' "
+        "to take the draft back. Never set confirmed=true on the first call."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {"type": "STRING",
-                       "enum": ["send", "reply", "unread", "read", "chats", "mark_read"],
+                       "enum": ["send", "reply", "cancel", "unread", "read", "chats", "mark_read"],
                        "description": "What to do"},
             "to": {"type": "STRING",
                    "description": "Chat: contact or group name, @username, +phone, or 'me'"},
@@ -378,7 +380,8 @@ def _send(p: dict, reply: bool, player=None) -> str:
     if (p.get("confirmed") and pend and time.time() - pend["at"] < _PENDING_S
             and pend["text"] == text and (not to or fold(to) in pend["keys"])):
         async def send(client):
-            return await client.send_message(pend["entity"], text)
+            # clear_draft: the draft JARVIS put in the chat's box goes with it.
+            return await client.send_message(pend["entity"], text, clear_draft=True)
 
         msg = _call(send)
         _pending.clear()
@@ -396,7 +399,16 @@ def _send(p: dict, reply: bool, player=None) -> str:
                 return d.entity, d.name
         raise _Say("I don't see anyone who wrote to you recently. Who should it go to?")
 
-    entity, name = _call(target)
+    old = _pending.get("entity")
+
+    async def draft(client):
+        entity, name = await target(client)
+        # A draft left in another chat by an earlier preview is taken back.
+        if old is not None and old != entity:
+            await _save_draft(client, old, "")
+        return entity, name, await _save_draft(client, entity, text)
+
+    entity, name, drafted = _call(draft)
     _pending.clear()
     _pending.update({"text": text, "entity": entity, "name": name, "at": time.time(),
                      "keys": {fold(to), fold(name)} - {""}})
@@ -407,7 +419,34 @@ def _send(p: dict, reply: bool, player=None) -> str:
             pass
     lead = ("That isn't the draft you heard, so here it is first. "
             if p.get("confirmed") else "")
-    return f"{lead}Ready to send to {name} on Telegram: \"{text}\". Shall I send it?"
+    where = " It's in the chat as a draft in your Telegram app too." if drafted else ""
+    return f"{lead}Ready to send to {name} on Telegram: \"{text}\".{where} Shall I send it?"
+
+
+async def _save_draft(client, entity, text: str) -> bool:
+    """Put `text` in the chat's message box on all the user's Telegram apps
+    (Telegram's cloud drafts); "" clears it. Best effort: a draft that can't
+    be saved never stops the preview."""
+    try:
+        from telethon.tl.functions.messages import SaveDraftRequest
+        peer = await client.get_input_entity(entity)
+        return bool(await client(SaveDraftRequest(peer=peer, message=text)))
+    except Exception as e:
+        print(f"[telegram_account] draft not saved: {e!r}")
+        return False
+
+
+def _cancel(p: dict) -> str:
+    pend = _pending.copy()
+    _pending.clear()
+    if not pend:
+        return "There's no Telegram draft waiting."
+
+    async def go(client):
+        await _save_draft(client, pend["entity"], "")
+
+    _call(go)
+    return f"Discarded the draft to {pend['name']}. Nothing was sent."
 
 
 def _unread(p: dict) -> str:
@@ -484,7 +523,7 @@ def _mark_read(p: dict) -> str:
     return f"Marked {_call(go)} as read."
 
 
-_ACTIONS = {"unread": _unread, "read": _read, "chats": _chats, "mark_read": _mark_read}
+_ACTIONS = {"cancel": _cancel, "unread": _unread, "read": _read, "chats": _chats, "mark_read": _mark_read}
 
 
 def _run(p: dict, player=None) -> str:
@@ -493,7 +532,7 @@ def _run(p: dict, player=None) -> str:
         return _send(p, reply=action == "reply", player=player)
     fn = _ACTIONS.get(action)
     if not fn:
-        return (f"I can send, reply, read, read unread, list chats or mark read "
+        return (f"I can send, reply, cancel a draft, read, read unread, list chats or mark read "
                 f"on Telegram, not '{action}'.")
     return fn(p)
 

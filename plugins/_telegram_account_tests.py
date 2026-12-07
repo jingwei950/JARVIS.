@@ -76,7 +76,7 @@ DIALOGS = [
 
 class FakeClient:
     def __init__(self):
-        self.sent, self.acked = [], []
+        self.sent, self.acked, self.drafts = [], [], {}
 
     async def get_dialogs(self, limit=100):
         return list(DIALOGS)
@@ -89,8 +89,17 @@ class FakeClient:
             return ALICE
         raise ValueError("No user has that username")
 
-    async def send_message(self, entity, text):
+    async def get_input_entity(self, entity):
+        return entity
+
+    async def __call__(self, request):
+        self.drafts[getattr(request.peer, "id", request.peer)] = request.message
+        return True
+
+    async def send_message(self, entity, text, clear_draft=False):
         self.sent.append((entity, text))
+        if clear_draft:
+            self.drafts.pop(getattr(entity, "id", entity), None)
         return NS(id=999)
 
     async def send_read_acknowledge(self, entity):
@@ -148,9 +157,12 @@ client.sent.clear()
 player = Player()
 r = tg.run({"action": "send", "to": "Alice", "text": "Running 10 min late, train broke down"}, player)
 check("first call only previews", "Shall I send it?" in r and not client.sent, r)
+check("draft put in the Telegram chat box", client.drafts.get(1) == "Running 10 min late, train broke down", client.drafts)
+check("preview says it's in the app", "draft in your Telegram app" in r, r)
 check("draft shown on screen", player.shown == [("Telegram to Alice Tan", "Running 10 min late, train broke down")], player.shown)
 r = run(action="send", to="Alice", text="Running 10 min late, train broke down", confirmed=True)
 check("confirmed send goes out", r == "Sent to Alice Tan on Telegram." and client.sent == [(ALICE, "Running 10 min late, train broke down")], r)
+check("sending clears the app draft", 1 not in client.drafts, client.drafts)
 r = run(action="send", to="Alice", text="Running 10 min late, train broke down", confirmed=True)
 check("a used preview can't send twice", "isn't the draft you heard" in r and len(client.sent) == 1, r)
 run(action="send", to="Alice", text="hello")
@@ -158,6 +170,12 @@ r = run(action="send", to="Alice", text="hello there", confirmed=True)
 check("changed text previews again", "isn't the draft you heard" in r and len(client.sent) == 1, r)
 r = run(action="send", to="Alex", text="hello there", confirmed=True)
 check("changed recipient previews again", "isn't the draft you heard" in r and len(client.sent) == 1, r)
+run(action="send", to="Alice", text="draft one")
+run(action="send", to="Alex", text="draft one")
+check("moving the draft to another chat clears the first", client.drafts.get(1) == "" and client.drafts.get(2) == "draft one", client.drafts)
+r = run(action="cancel")
+check("cancel takes the draft back", client.drafts.get(2) == "" and "Nothing was sent" in r, r)
+check("cancel with nothing waiting", "no Telegram draft" in run(action="cancel"))
 check("send needs a recipient", "Who should" in run(action="send", text="hi"))
 check("too long refused", "too long" in run(action="send", to="Alice", text="x" * 5000))
 
